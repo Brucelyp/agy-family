@@ -7,10 +7,12 @@ import {
   encodeSessionSnapshot,
   extractBearer,
   extractClientIp,
+  extractOriginOnly,
   findActiveMemberByTokenHash,
   htmlRes,
   inferPublicOrigin,
   jsonRes,
+  normalizeBasePath,
   parseCookieValue,
   parseSessionSnapshot,
   readJsonBody,
@@ -24,7 +26,8 @@ import {
 } from '../http-utils.mjs';
 import { loadSettings } from '../stats.mjs';
 
-export function createAuthHelpers({ db, adminKey = '', publicBaseUrl = '', authRateLimit }) {
+export function createAuthHelpers({ db, adminKey = '', publicBaseUrl = '', basePath = '', authRateLimit }) {
+  const cleanBasePath = normalizeBasePath(basePath);
   const adminKeyHashPromise = adminKey ? sha256Hex(adminKey) : Promise.resolve('');
   // Per-instance fast-path: skips no-op `DELETE FROM auth_failures` writes when `checkRateLimit`
   // just observed zero prior failures for the same `(scope, ip)` bucket. Bounded so long-lived
@@ -253,8 +256,8 @@ export function createAuthHelpers({ db, adminKey = '', publicBaseUrl = '', authR
     if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS') return true;
     if ((request.headers.get('x-requested-with') || '').toLowerCase() === 'agy-family') return true;
     const origin = request.headers.get('origin') || '';
-    const expectedOrigin = inferPublicOrigin(request, publicBaseUrl);
-    if (origin && (origin === url.origin || origin === expectedOrigin)) {
+    const expectedOrigin = extractOriginOnly(inferPublicOrigin(request, publicBaseUrl, cleanBasePath));
+    if (origin && (origin === url.origin || (expectedOrigin && origin === expectedOrigin))) {
       const ct = (request.headers.get('content-type') || '').toLowerCase();
       if (!ct || ct.includes('application/json')) return true;
     }
@@ -400,7 +403,8 @@ export function createAuthHelpers({ db, adminKey = '', publicBaseUrl = '', authR
 }
 
 export async function handleAuthRoute({ request, url, path, now, ctx }) {
-  const { db, adminKey, publicBaseUrl, envDefaults, auth } = ctx;
+  const { db, adminKey, publicBaseUrl, basePath = '', envDefaults, auth } = ctx;
+  const cleanBasePath = normalizeBasePath(basePath);
 
   // One-time CLI login ticket redemption -> HttpOnly session cookie -> redirect to clean /
   if (request.method === 'GET' && path === '/auth/enter') {
@@ -408,7 +412,7 @@ export async function handleAuthRoute({ request, url, path, now, ctx }) {
     const blocked = await auth.checkRateLimit('enter', ip, now);
     if (blocked) {
       return new Response(
-        renderTicketErrorHtml('尝试次数过多', `登录票据验证失败次数过多，请在 ${blocked.retrySec} 秒后重试。`),
+        renderTicketErrorHtml('尝试次数过多', `登录票据验证失败次数过多，请在 ${blocked.retrySec} 秒后重试。`, cleanBasePath),
         {
           status: 429,
           headers: {
@@ -425,14 +429,14 @@ export async function handleAuthRoute({ request, url, path, now, ctx }) {
     const rawTicket = (url.searchParams.get('t') || '').trim();
     if (!rawTicket) {
       return htmlRes(
-        renderTicketErrorHtml('登录票据缺失', '请在终端运行下方命令重新免密打开家庭组看板：'),
+        renderTicketErrorHtml('登录票据缺失', '请在终端运行下方命令重新免密打开家庭组看板：', cleanBasePath),
         400,
       );
     }
     if (!TICKET_TOKEN_RE.test(rawTicket)) {
       await auth.recordAuthFailure('enter', ip, now);
       return htmlRes(
-        renderTicketErrorHtml('登录票据格式无效', '一次性登录链接格式无效，请在终端重新执行：'),
+        renderTicketErrorHtml('登录票据格式无效', '一次性登录链接格式无效，请在终端重新执行：', cleanBasePath),
         401,
       );
     }
@@ -446,7 +450,7 @@ export async function handleAuthRoute({ request, url, path, now, ctx }) {
     if (!ticketRow) {
       await auth.recordAuthFailure('enter', ip, now);
       return htmlRes(
-        renderTicketErrorHtml('登录票据已失效或已使用', '一次性登录链接仅限单次使用（60 秒有效）。请在终端重新执行：'),
+        renderTicketErrorHtml('登录票据已失效或已使用', '一次性登录链接仅限单次使用（60 秒有效）。请在终端重新执行：', cleanBasePath),
         401,
       );
     }
@@ -454,7 +458,7 @@ export async function handleAuthRoute({ request, url, path, now, ctx }) {
 
     if (ticketRow.member_id && !ticketRow.token_hash_snapshot) {
       return htmlRes(
-        renderTicketErrorHtml('成员权限已失效', '该家庭组成员已被停用或移除，无法登录看板。'),
+        renderTicketErrorHtml('成员权限已失效', '该家庭组成员已被停用或移除，无法登录看板。', cleanBasePath),
         403,
       );
     }
@@ -463,7 +467,7 @@ export async function handleAuthRoute({ request, url, path, now, ctx }) {
     const currentAdminHash = nextScope === 'admin' || nextScope === 'viewer' ? await auth.adminKeyHashPromise : null;
     if ((nextScope === 'admin' || nextScope === 'viewer') && !currentAdminHash) {
       return htmlRes(
-        renderTicketErrorHtml('管理权限未配置', '服务端未配置 AGY_FAMILY_ADMIN_KEY，无法签发管理员会话。'),
+        renderTicketErrorHtml('管理权限未配置', '服务端未配置 AGY_FAMILY_ADMIN_KEY，无法签发管理员会话。', cleanBasePath),
         503,
       );
     }
@@ -494,8 +498,8 @@ export async function handleAuthRoute({ request, url, path, now, ctx }) {
     return new Response(null, {
       status: 302,
       headers: {
-        Location: '/',
-        'Set-Cookie': buildSessionCookie(rawSession, request, url, SESSION_TTL_SEC, publicBaseUrl),
+        Location: cleanBasePath ? `${cleanBasePath}/` : '/',
+        'Set-Cookie': buildSessionCookie(rawSession, request, url, SESSION_TTL_SEC, publicBaseUrl, cleanBasePath),
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
         'X-Content-Type-Options': 'nosniff',
@@ -549,7 +553,7 @@ export async function handleAuthRoute({ request, url, path, now, ctx }) {
       },
     ]);
 
-    const origin = inferPublicOrigin(request, publicBaseUrl);
+    const origin = inferPublicOrigin(request, publicBaseUrl, cleanBasePath);
     return adminJsonRes({
       ok: true,
       ticket: rawTicket,
@@ -579,7 +583,7 @@ export async function handleAuthRoute({ request, url, path, now, ctx }) {
     return adminJsonRes(
       { ok: true, scope: 'admin', isAdmin: true },
       200,
-      { 'Set-Cookie': buildSessionCookie(rawSession, request, url, SESSION_TTL_SEC, publicBaseUrl) },
+      { 'Set-Cookie': buildSessionCookie(rawSession, request, url, SESSION_TTL_SEC, publicBaseUrl, cleanBasePath) },
     );
   }
 
@@ -611,10 +615,10 @@ export async function handleAuthRoute({ request, url, path, now, ctx }) {
     const origin = request.headers.get('origin') || '';
     const secFetchSite = (request.headers.get('sec-fetch-site') || '').toLowerCase();
     const xrw = (request.headers.get('x-requested-with') || '').toLowerCase();
-    const expectedOrigin = inferPublicOrigin(request, publicBaseUrl);
+    const expectedOrigin = extractOriginOnly(inferPublicOrigin(request, publicBaseUrl, cleanBasePath));
     if (
       xrw !== 'agy-family' &&
-      ((origin && origin !== url.origin && origin !== expectedOrigin) || secFetchSite === 'cross-site')
+      ((origin && origin !== url.origin && (!expectedOrigin || origin !== expectedOrigin)) || secFetchSite === 'cross-site')
     ) {
       return adminJsonRes({ error: 'Cross-site request blocked.' }, 403);
     }
@@ -626,7 +630,7 @@ export async function handleAuthRoute({ request, url, path, now, ctx }) {
     return adminJsonRes(
       { ok: true },
       200,
-      { 'Set-Cookie': buildSessionCookie('', request, url, 0, publicBaseUrl) },
+      { 'Set-Cookie': buildSessionCookie('', request, url, 0, publicBaseUrl, cleanBasePath) },
     );
   }
 

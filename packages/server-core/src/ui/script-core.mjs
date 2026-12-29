@@ -9,6 +9,9 @@ import { computeInverseQuotaAllocation } from '../weekly-snapshots.mjs';
 export function renderScriptCore({ serverVersion = SERVER_VERSION } = {}) {
   return `const __name = (target) => target;
 const DEFAULT_SERVER_VERSION = ${JSON.stringify(String(serverVersion || SERVER_VERSION).replace(/^v/i, '').trim())};
+const BASE_PATH = (document.querySelector('meta[name="agf-base-path"]')?.getAttribute('content') || '').replace(/\\/+$/, '');
+const STORAGE_SCOPE = BASE_PATH ? ':' + BASE_PATH : '';
+function apiUrl(p) { return BASE_PATH + p; }
 const safeVersion = ${safeVersion.toString()};
 const renderVersionReports = ${renderVersionReports.toString()};
 document.addEventListener('click', async (event) => {
@@ -204,7 +207,7 @@ let chartMode = 'hourly';
 let chartModeManual = false;
 let lastBoardData = null;
 let adminKey = '';
-try { sessionStorage.removeItem('agf_admin_key'); } catch {}
+try { sessionStorage.removeItem('agf_admin_key' + STORAGE_SCOPE); } catch {}
 let isAdminSession = false;
 function hasAdminAuth() {
   return Boolean(adminKey || isAdminSession);
@@ -364,9 +367,9 @@ const CURSOR_TIMELINE_COLORS = ['#dfa88f', '#9fc9a2', '#9fbbe0', '#c0a8dd', '#c0
 
 const searchParams = new URLSearchParams(location.search);
 const searchKey = searchParams.get('key');
-let urlKey = searchKey || localStorage.getItem('agf_view_key') || '';
+let urlKey = searchKey || localStorage.getItem('agf_view_key' + STORAGE_SCOPE) || '';
 if (searchKey) {
-  localStorage.setItem('agf_view_key', searchKey);
+  localStorage.setItem('agf_view_key' + STORAGE_SCOPE, searchKey);
   searchParams.delete('key');
   const nextQs = searchParams.toString();
   try {
@@ -375,8 +378,8 @@ if (searchKey) {
 }
 
 const hashMeMatch = (location.hash || '').match(/me=([^&]+)/);
-let myMemberId = hashMeMatch ? decodeURIComponent(hashMeMatch[1]) : (localStorage.getItem('agf_me_id') || '');
-if (hashMeMatch) localStorage.setItem('agf_me_id', myMemberId);
+let myMemberId = hashMeMatch ? decodeURIComponent(hashMeMatch[1]) : (localStorage.getItem('agf_me_id' + STORAGE_SCOPE) || '');
+if (hashMeMatch) localStorage.setItem('agf_me_id' + STORAGE_SCOPE, myMemberId);
 
 function viewHeaders() {
   return urlKey ? { 'X-View-Key': urlKey } : {};
@@ -742,7 +745,7 @@ async function fetchLatestReleaseInfo(opts) {
   if (urlKey) headers['X-View-Key'] = urlKey;
   if (adminKey) headers['X-Admin-Key'] = adminKey;
   try {
-    const res = await fetch('/api/release/latest' + (force ? '?force=1' : ''), {
+    const res = await fetch(apiUrl('/api/release/latest' + (force ? '?force=1' : '')), {
       credentials: 'same-origin',
       cache: 'no-store',
       headers,
@@ -774,7 +777,7 @@ function startUpgradeHealthPoll(prevVer) {
   const pollOnce = async () => {
     attempts += 1;
     try {
-      const r = await fetch('/health', { cache: 'no-store', credentials: 'same-origin' });
+      const r = await fetch(apiUrl('/health'), { cache: 'no-store', credentials: 'same-origin' });
       if (r.ok) {
         const d = await r.json();
         const nextVer = String(d?.version || '').replace(/^v/i, '').trim();
@@ -1173,7 +1176,7 @@ async function fetchBoard(opts) {
     reqHeaders['If-None-Match'] = lastBoardEtag;
   }
   try {
-    const res = await fetch('/api/board?' + qsStr, {
+    const res = await fetch(apiUrl('/api/board?' + qsStr), {
       headers: reqHeaders,
       redirect: 'error',
       credentials: 'same-origin',
@@ -1239,7 +1242,7 @@ async function fetchBoard(opts) {
           if (errEl) errEl.textContent = '';
           if (!keyVal) return;
           await withBtnLoading(btn, async () => {
-            const r = await fetch('/api/auth/admin-session', {
+            const r = await fetch(apiUrl('/api/auth/admin-session'), {
               method: 'POST',
               credentials: 'same-origin',
               redirect: 'error',
@@ -1268,7 +1271,7 @@ async function fetchBoard(opts) {
         '<button class="btn btn-primary" id="vkSubmit">' + esc(lang === 'zh' ? '进入看板' : 'Continue') + '</button></div>';
       document.getElementById('vkSubmit').addEventListener('click', () => {
         const v = document.getElementById('vk').value.trim();
-        localStorage.setItem('agf_view_key', v);
+        localStorage.setItem('agf_view_key' + STORAGE_SCOPE, v);
         location.reload();
       });
       return;

@@ -4,7 +4,7 @@ export const SCRIPT_ADMIN = `// Admin API helpers
 async function adminReq(path, opts = {}) {
   const hdrs = { 'Content-Type': 'application/json', 'X-Requested-With': 'agy-family', ...(opts.headers || {}) };
   if (adminKey) hdrs['X-Admin-Key'] = adminKey;
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     credentials: 'same-origin',
     ...opts,
     redirect: 'error',

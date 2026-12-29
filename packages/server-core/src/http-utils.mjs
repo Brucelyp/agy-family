@@ -108,10 +108,60 @@ export function isHttpsRequest(request, url, publicBaseUrl = '') {
   return false;
 }
 
-export function buildSessionCookie(value, request, url, maxAgeSec = SESSION_TTL_SEC, publicBaseUrl = '') {
+export function normalizeBasePath(raw) {
+  if (raw === undefined || raw === null || raw === '') return '';
+  const s = String(raw);
+  if (!s) return '';
+  if (/[\s\x00-\x1f\x7f?#;]/.test(s) || s.includes('//')) {
+    throw new Error(`Invalid basePath: ${JSON.stringify(raw)}`);
+  }
+  const prefixed = s.startsWith('/') ? s : `/${s}`;
+  const clean = prefixed.replace(/\/+$/, '');
+  if (!clean) return '';
+  const segments = clean.split('/').slice(1);
+  for (const seg of segments) {
+    if (seg === '..') {
+      throw new Error(`Invalid basePath: ${JSON.stringify(raw)}`);
+    }
+  }
+  return clean;
+}
+
+export function stripBasePath(pathname, basePath = '') {
+  const rawPath = String(pathname || '/');
+  const prefix = basePath ? normalizeBasePath(basePath) : '';
+  if (!prefix) {
+    return rawPath.replace(/\/+$/, '') || '/';
+  }
+  if (rawPath === prefix) return '/';
+  if (!rawPath.startsWith(`${prefix}/`)) return null;
+  const rest = rawPath.slice(prefix.length);
+  return rest.replace(/\/+$/, '') || '/';
+}
+
+export function extractOriginOnly(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    return u.origin && u.origin !== 'null' ? u.origin : '';
+  } catch {
+    return '';
+  }
+}
+
+export function buildSessionCookie(
+  value,
+  request,
+  url,
+  maxAgeSec = SESSION_TTL_SEC,
+  publicBaseUrl = '',
+  basePath = '',
+) {
+  const cookiePath = normalizeBasePath(basePath) || '/';
   const parts = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(value)}`,
-    'Path=/',
+    `Path=${cookiePath}`,
     'HttpOnly',
     'SameSite=Lax',
     `Max-Age=${Math.max(0, Math.floor(maxAgeSec))}`,
@@ -152,14 +202,16 @@ export function parseSessionSnapshot(snapshot) {
   return { memberTokenHash: raw, adminKeyHash: null };
 }
 
-export function renderTicketErrorHtml(title, detail) {
+export function renderTicketErrorHtml(title, detail, basePath = '') {
   const escHtml = (s) =>
     String(s || '')
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;');
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(title)}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f7f4;color:#26251e;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:24px}.card{max-width:420px;width:100%;background:#fff;border:1px solid rgba(38,37,30,.12);border-radius:12px;padding:24px;box-shadow:0 8px 24px rgba(38,37,30,.06)}h1{margin:0 0 8px;font-size:17px;font-weight:600}p{margin:0 0 14px;font-size:13px;line-height:1.6;color:#626058}code{display:block;padding:10px 12px;border-radius:8px;background:#f2f1ed;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:#26251e;margin-bottom:14px}a{display:inline-block;padding:7px 14px;border-radius:8px;background:#26251e;color:#fff;text-decoration:none;font-size:12.5px;font-weight:500}</style></head><body><div class="card"><h1>${escHtml(title)}</h1><p>${escHtml(detail)}</p><code>agy-family open</code><a href="/">返回看板首页</a></div></body></html>`;
+  const cleanBase = normalizeBasePath(basePath);
+  const homeHref = cleanBase ? `${cleanBase}/` : '/';
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(title)}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f7f4;color:#26251e;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:24px}.card{max-width:420px;width:100%;background:#fff;border:1px solid rgba(38,37,30,.12);border-radius:12px;padding:24px;box-shadow:0 8px 24px rgba(38,37,30,.06)}h1{margin:0 0 8px;font-size:17px;font-weight:600}p{margin:0 0 14px;font-size:13px;line-height:1.6;color:#626058}code{display:block;padding:10px 12px;border-radius:8px;background:#f2f1ed;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:#26251e;margin-bottom:14px}a{display:inline-block;padding:7px 14px;border-radius:8px;background:#26251e;color:#fff;text-decoration:none;font-size:12.5px;font-weight:500}</style></head><body><div class="card"><h1>${escHtml(title)}</h1><p>${escHtml(detail)}</p><code>agy-family open</code><a href="${escHtml(homeHref)}">返回看板首页</a></div></body></html>`;
 }
 
 export function parseQuotaPctInput(val) {
@@ -364,10 +416,11 @@ export function extractBearer(request) {
   return m ? m[1].trim() : '';
 }
 
-export function inferPublicOrigin(request, configBaseUrl) {
-  if (configBaseUrl) return String(configBaseUrl).replace(/\/+$/, '');
+export function inferPublicOrigin(request, configBaseUrl, basePath = '') {
+  const trimmed = String(configBaseUrl || '').trim();
+  if (trimmed) return trimmed.replace(/\/+$/, '');
   const u = new URL(request.url);
-  return `${u.protocol}//${u.host}`;
+  return `${u.protocol}//${u.host}${normalizeBasePath(basePath)}`;
 }
 
 export async function runBatchedWrites(db, statements) {

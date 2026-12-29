@@ -1551,7 +1551,7 @@ export async function handleSyncRoute({ request, path, now, ctx }) {
       serverVersion: SERVER_VERSION,
       minClientVersion: minClientVer,
       overQuotaAction: normalizeOverQuotaAction(settings.overQuotaAction),
-      boardUrl: inferPublicOrigin(request, publicBaseUrl),
+      boardUrl: inferPublicOrigin(request, publicBaseUrl, ctx.basePath || ''),
       member: {
         id: member.id,
         name: member.name,

@@ -10,9 +10,11 @@ import {
   isHttpsRequest,
   isSameOriginOnlyPath,
   jsonRes,
+  normalizeBasePath,
   resolveEffectiveMinClientVersion,
   safeDecodeURIComponent,
   SERVER_VERSION,
+  stripBasePath,
 } from './http-utils.mjs';
 import { handleAdminRoute } from './routes/admin.mjs';
 import { createAuthHelpers, handleAuthRoute } from './routes/auth.mjs';
@@ -62,6 +64,7 @@ export function createApp({
   db,
   adminKey = '',
   publicBaseUrl = '',
+  basePath = '',
   envDefaults = {},
   runtime = 'node',
   serverVersion = SERVER_VERSION,
@@ -70,9 +73,10 @@ export function createApp({
   autoMigrate = true,
   authRateLimit = { maxFailures: 5, windowMs: 120_000, lockMs: 60_000 },
 } = {}) {
+  const cleanBasePath = normalizeBasePath(basePath);
   let migrated = false;
-  const auth = createAuthHelpers({ db, adminKey, publicBaseUrl, authRateLimit });
-  const ctx = { db, adminKey, publicBaseUrl, envDefaults, runtime, serverVersion, fetchFn, auth };
+  const auth = createAuthHelpers({ db, adminKey, publicBaseUrl, basePath: cleanBasePath, authRateLimit });
+  const ctx = { db, adminKey, publicBaseUrl, basePath: cleanBasePath, envDefaults, runtime, serverVersion, fetchFn, auth };
 
   async function initIfNeeded() {
     if (autoMigrate && !migrated) {
@@ -83,7 +87,7 @@ export function createApp({
 
   return async function fetch(request) {
     const url = new URL(request.url);
-    const path = url.pathname.replace(/\/+$/, '') || '/';
+    const path = stripBasePath(url.pathname, cleanBasePath);
     const isHead = request.method === 'HEAD';
     const isGetOrHead = request.method === 'GET' || isHead;
     const reqIsHttps = isHttpsRequest(request, url, publicBaseUrl);
@@ -100,6 +104,10 @@ export function createApp({
       }
       return res;
     };
+
+    if (path === null) {
+      return withTransportHeaders(jsonRes({ error: 'Not found.' }, 404));
+    }
 
     if (request.method === 'OPTIONS') {
       return withTransportHeaders(jsonRes(null, 204, {}, { allowCors: !isSameOriginOnlyPath(path) }));
@@ -207,7 +215,12 @@ export function createApp({
         const settings = await loadSettings(db, envDefaults, { includePricing: false });
         const useExternal = url.searchParams.get('assets') === 'external';
         return htmlRes(
-          renderDashboardHtml({ boardTitle: settings.boardTitle, serverVersion, externalAssets: useExternal }),
+          renderDashboardHtml({
+            boardTitle: settings.boardTitle,
+            serverVersion,
+            externalAssets: useExternal,
+            basePath: cleanBasePath,
+          }),
           200,
           { externalAssets: useExternal },
         );

@@ -6,7 +6,7 @@
 // - Signature AI-timeline pastel palette (#dfa88f, #9fc9a2, #9fbbe0, #c0a8dd, #c08532) scoped to telemetry visualizations
 // - Engineered to fit 1920x1080 (viewport ~940-1080px) in one single glanceable screen without page scrolling.
 
-import { SERVER_VERSION } from './http-utils.mjs';
+import { normalizeBasePath, SERVER_VERSION } from './http-utils.mjs';
 import { renderBodyMarkup } from './ui/markup.mjs';
 import { SCRIPT_ADMIN } from './ui/script-admin.mjs';
 import { SCRIPT_BOARD } from './ui/script-board.mjs';
@@ -49,32 +49,38 @@ export function renderDashboardHtml({
   boardTitle = 'Antigravity 家庭组',
   serverVersion = SERVER_VERSION,
   externalAssets = false,
+  basePath = '',
 } = {}) {
   const safeTitle = String(boardTitle)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
+  const safeBasePath = normalizeBasePath(basePath)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
   const cleanVer = String(serverVersion || SERVER_VERSION).replace(/^v/i, '').trim();
   if (!externalAssets) {
-    const cacheKey = `${cleanVer}|${safeTitle}`;
+    const cacheKey = `${cleanVer}|${safeBasePath}|${safeTitle}`;
     const cached = cachedInlineHtml.get(cacheKey);
     if (cached) return cached;
-    const html = buildDashboardHtmlDoc({ safeTitle, cleanVer, externalAssets: false });
+    const html = buildDashboardHtmlDoc({ safeTitle, cleanVer, externalAssets: false, safeBasePath });
     if (cachedInlineHtml.size >= 8) cachedInlineHtml.clear();
     cachedInlineHtml.set(cacheKey, html);
     return html;
   }
-  return buildDashboardHtmlDoc({ safeTitle, cleanVer, externalAssets: true });
+  return buildDashboardHtmlDoc({ safeTitle, cleanVer, externalAssets: true, safeBasePath });
 }
 
-function buildDashboardHtmlDoc({ safeTitle, cleanVer, externalAssets }) {
+function buildDashboardHtmlDoc({ safeTitle, cleanVer, externalAssets, safeBasePath = '' }) {
   const assetVer = encodeURIComponent(cleanVer);
   const stylesBlock = externalAssets
-    ? `<link rel="stylesheet" href="/assets/app.${assetVer}.css" />`
+    ? `<link rel="stylesheet" href="${safeBasePath}/assets/app.${assetVer}.css" />`
     : `<style>\n${renderDashboardCss()}\n</style>`;
   const scriptBlock = externalAssets
-    ? `<script defer src="/assets/app.${assetVer}.js"></script>`
+    ? `<script defer src="${safeBasePath}/assets/app.${assetVer}.js"></script>`
     : `<script>\n${renderDashboardJs({ serverVersion: cleanVer })}\n</script>`;
 
   return `<!doctype html>
@@ -82,10 +88,11 @@ function buildDashboardHtmlDoc({ safeTitle, cleanVer, externalAssets }) {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="agf-base-path" content="${safeBasePath}" />
 <title>${safeTitle}</title>
 <link rel="icon" type="image/svg+xml" href="${FAVICON_DATA_URI}" />
-<link rel="shortcut icon" type="image/svg+xml" href="/favicon.svg" />
-<link rel="apple-touch-icon" href="/favicon.svg" />
+<link rel="shortcut icon" type="image/svg+xml" href="${safeBasePath}/favicon.svg" />
+<link rel="apple-touch-icon" href="${safeBasePath}/favicon.svg" />
 <meta name="theme-color" content="#f7f7f4" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#171612" media="(prefers-color-scheme: dark)" />
 ${stylesBlock}

@@ -225,7 +225,7 @@ function sanitizeAdminSettings(settings) {
 export async function handleAdminRoute({ request, url, path, now, ctx }) {
   if (!path.startsWith('/api/admin/')) return null;
 
-  const { db, publicBaseUrl, envDefaults, fetchFn, auth, runtime = 'node', serverVersion = SERVER_VERSION } = ctx;
+  const { db, publicBaseUrl, basePath = '', envDefaults, fetchFn, auth, runtime = 'node', serverVersion = SERVER_VERSION } = ctx;
   const authErr = await auth.requireAdmin(request, now, url);
   if (authErr) return authErr;
 
@@ -536,7 +536,7 @@ export async function handleAdminRoute({ request, url, path, now, ctx }) {
     await invalidateWeeklyBaselines(db, stmts, now);
     await runBatchedWrites(db, stmts);
 
-    const origin = inferPublicOrigin(request, publicBaseUrl);
+    const origin = inferPublicOrigin(request, publicBaseUrl, basePath);
     const inviteUri = encodeInviteUri({
       url: origin,
       token,
@@ -610,7 +610,7 @@ export async function handleAdminRoute({ request, url, path, now, ctx }) {
     }
 
     const settings = await loadSettings(db, envDefaults, { includePricing: false });
-    const origin = inferPublicOrigin(request, publicBaseUrl);
+    const origin = inferPublicOrigin(request, publicBaseUrl, basePath);
     const inviteUri = encodeInviteUri({
       url: origin,
       token,
@@ -661,7 +661,7 @@ export async function handleAdminRoute({ request, url, path, now, ctx }) {
     }
 
     const settings = await loadSettings(db, envDefaults, { includePricing: false });
-    const origin = inferPublicOrigin(request, publicBaseUrl);
+    const origin = inferPublicOrigin(request, publicBaseUrl, basePath);
     const inviteUri = encodeInviteUri({
       url: origin,
       token,

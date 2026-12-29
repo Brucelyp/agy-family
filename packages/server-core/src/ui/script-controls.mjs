@@ -1239,7 +1239,7 @@ document.getElementById('exportCsvBtn').addEventListener('click', async () => {
   await withBtnLoading(btn, async () => {
     const qs = buildBoardQueryParams(true);
     try {
-      const res = await fetch('/api/board/export.csv?' + qs.toString(), { headers: viewHeaders(), credentials: 'same-origin', redirect: 'error' });
+      const res = await fetch(apiUrl('/api/board/export.csv?' + qs.toString()), { headers: viewHeaders(), credentials: 'same-origin', redirect: 'error' });
       if (!res.ok) return;
       const blob = await res.blob();
       const objUrl = URL.createObjectURL(blob);
@@ -1426,9 +1426,9 @@ document.getElementById('adminLockBtn').addEventListener('click', async () => {
   adminKey = '';
   const wasCookieAdmin = isAdminSession;
   isAdminSession = false;
-  sessionStorage.removeItem('agf_admin_key');
+  sessionStorage.removeItem('agf_admin_key' + STORAGE_SCOPE);
   if (wasCookieAdmin) {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'agy-family' } }).catch(() => {});
+    await fetch(apiUrl('/api/auth/logout'), { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'agy-family' } }).catch(() => {});
   }
   if (lastBoardData?.viewer?.authMode === 'cli-only') {
     location.reload();
@@ -1446,7 +1446,7 @@ document.getElementById('adminLoginBtn').addEventListener('click', async () => {
   if (!enteredKey) return;
   await withBtnLoading(btn, async () => {
     try {
-      const r = await fetch('/api/auth/admin-session', {
+      const r = await fetch(apiUrl('/api/auth/admin-session'), {
         method: 'POST',
         credentials: 'same-origin',
         redirect: 'error',
@@ -1574,7 +1574,7 @@ document.getElementById('saveSettingsBtn').addEventListener('click', async () =>
       closeMinClientVerMenu(false);
       if (nextViewKey) {
         urlKey = nextViewKey;
-        localStorage.setItem('agf_view_key', nextViewKey);
+        localStorage.setItem('agf_view_key' + STORAGE_SCOPE, nextViewKey);
       }
       msg.style.color = 'var(--good)';
       msg.textContent = lang === 'zh' ? '已保存' : 'Saved';
