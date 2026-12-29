@@ -17,8 +17,10 @@ function tryChmodPrivate(filePath) {
   }
 }
 
-export function createSqliteAdapter(dbPath = ':memory:') {
+export function createSqliteAdapter(dbPath = ':memory:', { cacheSizeKb = 16000 } = {}) {
   const { DatabaseSync } = loadSqliteSync();
+  const rawKb = Math.round(Number(cacheSizeKb));
+  const clampedCacheSizeKb = Number.isFinite(rawKb) ? Math.max(1024, Math.min(65536, rawKb)) : 16000;
   const isMemory = dbPath === ':memory:';
   if (!isMemory) {
     const dir = dirname(dbPath);
@@ -28,7 +30,7 @@ export function createSqliteAdapter(dbPath = ':memory:') {
   if (!isMemory) {
     tryChmodPrivate(dbPath);
     db.exec(
-      'PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA journal_size_limit = 67108864; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000;',
+      `PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA journal_size_limit = 67108864; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -${clampedCacheSizeKb};`,
     );
     tryChmodPrivate(`${dbPath}-wal`);
     tryChmodPrivate(`${dbPath}-shm`);
