@@ -92,6 +92,7 @@ const FLEET_STYLES = `  :root {
     color: var(--ink);
     font-size: 12.5px;
     font-weight: 500;
+    text-decoration: none;
     cursor: pointer;
     white-space: nowrap;
     transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
@@ -352,8 +353,32 @@ const FLEET_STYLES = `  :root {
     color: var(--body);
   }
   .tag.public { color: var(--good); background: var(--good-bg); border-color: transparent; }
+  .tag.lobby { color: var(--primary); background: var(--primary-soft); border-color: transparent; }
+  .tag.muted { color: var(--muted); background: var(--canvas-soft); border-color: var(--hairline-soft); }
   .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: transparent; }
   .tag.danger { color: var(--danger); background: var(--danger-bg); border-color: transparent; }
+  .section-heading {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    margin-bottom: 10px;
+  }
+  .textarea {
+    width: 100%;
+    min-height: 68px;
+    padding: 8px 11px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--hairline);
+    background: var(--canvas-soft);
+    color: var(--ink);
+    font-size: 13px;
+    resize: vertical;
+  }
+  .textarea:focus {
+    border-color: var(--primary);
+    background: var(--surface-card);
+    outline: none;
+  }
 
   .url-cell { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
   .slug-code {
@@ -443,6 +468,7 @@ const FLEET_STYLES = `  :root {
     color: var(--body);
     font-size: 12.5px;
     font-weight: 500;
+    text-decoration: none;
     cursor: pointer;
   }
   .tab-btn.active {
@@ -519,6 +545,7 @@ function buildFleetScript(cleanVer) {
       unlock: '解锁进入',
       unlocking: '验证中...',
       refresh: '刷新',
+      seatsPreview: '看位页 /seats',
       settings: '全局设置',
       newCar: '新建车队',
       logout: '退出',
@@ -613,6 +640,24 @@ function buildFleetScript(cleanVer) {
       defaultWebhookHint: '仅支持 https:// 地址，自动拦截内网与元数据地址。',
       defaultModeLabel: '新建车队默认访问模式',
       applyAllWebhookLabel: '保存时同步更新所有运行中车队的 Webhook 地址',
+      lobbySectionTitle: '前台看位页（/seats）设置',
+      lobbyEnabledCarLabel: '在前台 /seats 展示该车队空位',
+      lobbyTierLabel: '车型规格（不含车头）',
+      lobbyLabelField: '前台标签（如 美区 Ultra）',
+      lobbyLabelPlaceholder: '例如：美区 Ultra',
+      lobbyPriceField: '价格 / 备注（可选）',
+      lobbyPricePlaceholder: '例如：¥88/月',
+      lobbyBadgePrefix: '前台: ',
+      lobbyUnlisted: '未上架',
+      seatsEnabledLabel: '启用 /seats 看位页',
+      seatsPasscodeLabel: '看位页访问口令',
+      seatsPasscodePlaceholder: '留空则前台关闭，设置后访客需输入口令',
+      seatsPasscodeHint: '留空则前台关闭，修改后旧访客需重输口令。',
+      seatsTitleLabel: '看位页标题',
+      seatsContactQqLabel: '车主 QQ 联系方式',
+      seatsContactQqPlaceholder: '例如：123456789',
+      seatsContactNoteLabel: '上车联系提示',
+      seatsRulesHint: '前台 /seats 仅统计非主号成员（role != manager），每个规格（2/3/4/5人车）始终只展示 1 台快满的空位车，满员自动顺延下一台。',
       savedOk: '设置已保存',
       openBlocked: '浏览器拦截了新标签页，已复制一次性管理链接。',
       reqFailed: '请求失败',
@@ -626,6 +671,7 @@ function buildFleetScript(cleanVer) {
       unlock: 'Unlock',
       unlocking: 'Verifying...',
       refresh: 'Refresh',
+      seatsPreview: 'Seats /seats',
       settings: 'Global Settings',
       newCar: 'New Car',
       logout: 'Logout',
@@ -720,6 +766,24 @@ function buildFleetScript(cleanVer) {
       defaultWebhookHint: 'HTTPS only; private/local/metadata addresses are rejected.',
       defaultModeLabel: 'Default Access Mode for New Cars',
       applyAllWebhookLabel: 'Also apply default Webhook URL to all active cars',
+      lobbySectionTitle: 'Public Seats Lobby (/seats)',
+      lobbyEnabledCarLabel: 'List this car on /seats rider lobby',
+      lobbyTierLabel: 'Seat Tier (excluding manager)',
+      lobbyLabelField: 'Lobby Label (e.g. US Ultra)',
+      lobbyLabelPlaceholder: 'e.g. 美区 Ultra',
+      lobbyPriceField: 'Price / Note (optional)',
+      lobbyPricePlaceholder: 'e.g. ¥88/mo',
+      lobbyBadgePrefix: 'Lobby: ',
+      lobbyUnlisted: 'Unlisted',
+      seatsEnabledLabel: 'Enable /seats rider lobby',
+      seatsPasscodeLabel: 'Seats Passcode',
+      seatsPasscodePlaceholder: 'Leave blank to keep /seats closed',
+      seatsPasscodeHint: 'Blank keeps /seats closed; changing invalidates existing /seats sessions.',
+      seatsTitleLabel: 'Seats Page Title',
+      seatsContactQqLabel: 'Host QQ Contact',
+      seatsContactQqPlaceholder: 'e.g. 123456789',
+      seatsContactNoteLabel: 'Contact Note',
+      seatsRulesHint: '/seats counts only non-manager riders (role != manager) and displays at most 1 nearly-full car per tier (2/3/4/5), rolling over automatically when full.',
       savedOk: 'Settings saved',
       openBlocked: 'Popup blocked. One-time admin enter URL copied to clipboard.',
       reqFailed: 'Request failed',
@@ -872,6 +936,7 @@ function buildFleetScript(cleanVer) {
 
     document.title = settings.fleetTitle || t('consoleTitle');
     document.getElementById('fleet-title').textContent = settings.fleetTitle || t('consoleTitle');
+    document.getElementById('btn-seats-preview').textContent = t('seatsPreview');
     document.getElementById('btn-refresh').textContent = t('refresh');
     document.getElementById('btn-theme').textContent = state.theme === 'dark' ? t('themeLight') : t('themeDark');
     document.getElementById('btn-lang').textContent = state.lang === 'zh' ? 'EN' : '中文';
@@ -933,7 +998,7 @@ function buildFleetScript(cleanVer) {
       if (state.filter === 'alert' && !isCarAlert(car)) return false;
       if (state.filter === 'disabled' && car.status === 'active') return false;
       if (q) {
-        const hay = ((car.title || '') + ' ' + (car.slug || '') + ' ' + (car.note || '')).toLowerCase();
+        const hay = ((car.title || '') + ' ' + (car.slug || '') + ' ' + (car.note || '') + ' ' + (car.lobbyLabel || '') + ' ' + (car.lobbyTier ? car.lobbyTier + '人车' : '')).toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -969,6 +1034,9 @@ function buildFleetScript(cleanVer) {
       const modeTag = effectiveMode === 'public'
         ? '<span class="tag public">' + escHtml(t('modePublic')) + '</span>'
         : '<span class="tag">' + escHtml(t('modeCli')) + '</span>';
+      const lobbyTag = car.lobbyEnabled
+        ? '<span class="tag lobby">' + escHtml(t('lobbyBadgePrefix') + (car.lobbyTier || 4) + '人车' + (car.lobbyLabel ? ' · ' + car.lobbyLabel : '')) + '</span>'
+        : '<span class="tag muted">' + escHtml(t('lobbyUnlisted')) + '</span>';
       const lockBadge = (s.lockedMemberCount || 0) > 0
         ? ' <span class="tag danger">' + escHtml(t('lockedTag')) + ' ' + escHtml(s.lockedMemberCount) + '</span>'
         : '';
@@ -981,6 +1049,7 @@ function buildFleetScript(cleanVer) {
             '<span class="status-dot ' + (active ? '' : 'disabled') + '"></span>' +
             '<span class="car-name">' + escHtml(car.title) + '</span>' +
             modeTag +
+            lobbyTag +
           '</div>' +
           (car.note ? '<div class="car-note">' + escHtml(car.note) + '</div>' : '') +
         '</div></td>' +
@@ -1141,7 +1210,20 @@ function buildFleetScript(cleanVer) {
             '<div class="field"><label>' + escHtml(t('viewKeyLabel')) + '</label><input class="input mono" id="c-viewkey" maxlength="128" /></div>' +
           '</div>' +
           '<div class="field"><label>' + escHtml(t('noteLabel')) + '</label><input class="input" id="c-note" maxlength="240" /></div>' +
-          '<div class="field-hint">' + escHtml(t('webhookInheritHint')) + '</div>' +
+          '<div class="divider"></div>' +
+          '<label class="check-row"><input type="checkbox" id="c-lobby-enabled" /><span>' + escHtml(t('lobbyEnabledCarLabel')) + '</span></label>' +
+          '<div class="row-2">' +
+            '<div class="field"><label>' + escHtml(t('lobbyTierLabel')) + '</label><select class="select" id="c-lobby-tier">' +
+              '<option value="2">2人车</option>' +
+              '<option value="3">3人车</option>' +
+              '<option value="4" selected>4人车</option>' +
+              '<option value="5">5人车</option>' +
+            '</select></div>' +
+            '<div class="field"><label>' + escHtml(t('lobbyLabelField')) + '</label><input class="input" id="c-lobby-label" maxlength="40" placeholder="' + escHtml(t('lobbyLabelPlaceholder')) + '" /></div>' +
+          '</div>' +
+          '<div class="field"><label>' + escHtml(t('lobbyPriceField')) + '</label><input class="input" id="c-lobby-price" maxlength="60" placeholder="' + escHtml(t('lobbyPricePlaceholder')) + '" /></div>' +
+          '<div class="field-hint">' + escHtml(t('seatsRulesHint')) + '</div>' +
+          '<div class="field-hint" style="margin-top:4px">' + escHtml(t('webhookInheritHint')) + '</div>' +
           '<div class="modal-foot">' +
             '<button type="button" class="btn" id="m-cancel">' + escHtml(t('cancel')) + '</button>' +
             '<button type="submit" class="btn btn-primary" id="c-submit">' + escHtml(t('createBtn')) + '</button>' +
@@ -1165,6 +1247,10 @@ function buildFleetScript(cleanVer) {
             accessMode: document.getElementById('c-access').value,
             viewKey: document.getElementById('c-viewkey').value.trim(),
             note: document.getElementById('c-note').value.trim(),
+            lobbyEnabled: document.getElementById('c-lobby-enabled').checked,
+            lobbyTier: Number(document.getElementById('c-lobby-tier').value),
+            lobbyLabel: document.getElementById('c-lobby-label').value.trim(),
+            lobbyPrice: document.getElementById('c-lobby-price').value.trim(),
           };
           if (mode === 'single') {
             payload.title = document.getElementById('c-title').value.trim();
@@ -1243,6 +1329,19 @@ function buildFleetScript(cleanVer) {
         '<div class="field"><label>' + escHtml(t('viewKeyLabel')) + '</label>' +
           '<input class="input mono" id="e-viewkey" maxlength="128" value="' + escHtml(currentViewKey) + '" /></div>' +
         '<div class="divider"></div>' +
+        '<label class="check-row"><input type="checkbox" id="e-lobby-enabled"' + (car.lobbyEnabled ? ' checked' : '') + ' /><span>' + escHtml(t('lobbyEnabledCarLabel')) + '</span></label>' +
+        '<div class="row-2">' +
+          '<div class="field"><label>' + escHtml(t('lobbyTierLabel')) + '</label><select class="select" id="e-lobby-tier">' +
+            '<option value="2"' + (Number(car.lobbyTier) === 2 ? ' selected' : '') + '>2人车</option>' +
+            '<option value="3"' + (Number(car.lobbyTier) === 3 ? ' selected' : '') + '>3人车</option>' +
+            '<option value="4"' + (!car.lobbyTier || Number(car.lobbyTier) === 4 ? ' selected' : '') + '>4人车</option>' +
+            '<option value="5"' + (Number(car.lobbyTier) === 5 ? ' selected' : '') + '>5人车</option>' +
+          '</select></div>' +
+          '<div class="field"><label>' + escHtml(t('lobbyLabelField')) + '</label><input class="input" id="e-lobby-label" maxlength="40" placeholder="' + escHtml(t('lobbyLabelPlaceholder')) + '" value="' + escHtml(car.lobbyLabel || '') + '" /></div>' +
+        '</div>' +
+        '<div class="field"><label>' + escHtml(t('lobbyPriceField')) + '</label><input class="input" id="e-lobby-price" maxlength="60" placeholder="' + escHtml(t('lobbyPricePlaceholder')) + '" value="' + escHtml(car.lobbyPrice || '') + '" /></div>' +
+        '<div class="field-hint">' + escHtml(t('seatsRulesHint')) + '</div>' +
+        '<div class="divider"></div>' +
         '<div class="field"><label>' + escHtml(t('rotateKeyTitle')) + '</label>' +
           '<div class="field-hint">' + escHtml(t('rotateKeyHint')) + '</div>' +
           '<div style="margin-top:6px"><button type="button" class="btn btn-sm btn-danger" id="e-rotate">' + escHtml(t('rotateKeyBtn')) + '</button></div>' +
@@ -1311,6 +1410,10 @@ function buildFleetScript(cleanVer) {
             accessMode: document.getElementById('e-access').value,
             status: document.getElementById('e-status').value,
             viewKey: document.getElementById('e-viewkey').value.trim(),
+            lobbyEnabled: document.getElementById('e-lobby-enabled').checked,
+            lobbyTier: Number(document.getElementById('e-lobby-tier').value),
+            lobbyLabel: document.getElementById('e-lobby-label').value.trim(),
+            lobbyPrice: document.getElementById('e-lobby-price').value.trim(),
           },
         });
         closeModal();
@@ -1391,6 +1494,21 @@ function buildFleetScript(cleanVer) {
           '<option value="public"' + (s.defaultBoardAccessMode === 'public' ? ' selected' : '') + '>' + escHtml(t('accessPublicOpt')) + '</option>' +
         '</select></div>' +
         '<label class="check-row"><input type="checkbox" id="s-apply-all" /><span>' + escHtml(t('applyAllWebhookLabel')) + '</span></label>' +
+        '<div class="divider"></div>' +
+        '<div class="section-heading">' + escHtml(t('lobbySectionTitle')) + '</div>' +
+        '<label class="check-row"><input type="checkbox" id="s-seats-enabled"' + (s.seatsEnabled !== false ? ' checked' : '') + ' /><span>' + escHtml(t('seatsEnabledLabel')) + '</span></label>' +
+        '<div class="field"><label>' + escHtml(t('seatsPasscodeLabel')) + '</label>' +
+          '<input class="input mono" id="s-seats-passcode" maxlength="64" placeholder="' + escHtml(t('seatsPasscodePlaceholder')) + '" value="' + escHtml(s.seatsPasscode || '') + '" />' +
+          '<div class="field-hint">' + escHtml(t('seatsPasscodeHint')) + '</div></div>' +
+        '<div class="row-2">' +
+          '<div class="field"><label>' + escHtml(t('seatsTitleLabel')) + '</label>' +
+            '<input class="input" id="s-seats-title" required maxlength="80" value="' + escHtml(s.seatsTitle || '') + '" /></div>' +
+          '<div class="field"><label>' + escHtml(t('seatsContactQqLabel')) + '</label>' +
+            '<input class="input mono" id="s-seats-qq" maxlength="40" placeholder="' + escHtml(t('seatsContactQqPlaceholder')) + '" value="' + escHtml(s.seatsContactQq || '') + '" /></div>' +
+        '</div>' +
+        '<div class="field"><label>' + escHtml(t('seatsContactNoteLabel')) + '</label>' +
+          '<textarea class="textarea" id="s-seats-note" maxlength="240">' + escHtml(s.seatsContactNote || '') + '</textarea>' +
+          '<div class="field-hint">' + escHtml(t('seatsRulesHint')) + '</div></div>' +
         '<div class="modal-foot">' +
           '<button type="button" class="btn" id="m-cancel">' + escHtml(t('cancel')) + '</button>' +
           '<button type="submit" class="btn btn-primary" id="s-submit">' + escHtml(t('save')) + '</button>' +
@@ -1414,6 +1532,11 @@ function buildFleetScript(cleanVer) {
             defaultWebhookUrl: document.getElementById('s-webhook').value.trim(),
             defaultBoardAccessMode: document.getElementById('s-mode').value,
             applyWebhookToAll: document.getElementById('s-apply-all').checked,
+            seatsEnabled: document.getElementById('s-seats-enabled').checked,
+            seatsPasscode: document.getElementById('s-seats-passcode').value.trim(),
+            seatsTitle: document.getElementById('s-seats-title').value.trim(),
+            seatsContactQq: document.getElementById('s-seats-qq').value.trim(),
+            seatsContactNote: document.getElementById('s-seats-note').value.trim(),
           },
         });
         closeModal();
@@ -1583,6 +1706,7 @@ ${FLEET_STYLES}
       <span class="ver-badge" id="ver-badge">v${cleanVer}</span>
     </div>
     <div class="topbar-actions">
+      <a href="/seats" target="_blank" rel="noopener" class="btn btn-sm" id="btn-seats-preview">Seats /seats</a>
       <button type="button" class="btn btn-sm" id="btn-refresh">Refresh</button>
       <button type="button" class="btn btn-sm" id="btn-theme">Dark</button>
       <button type="button" class="btn btn-sm" id="btn-lang">EN</button>

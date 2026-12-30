@@ -173,6 +173,7 @@ export async function startFleetServer({
     dirname(process.env.DB_PATH || resolve(process.cwd(), 'data', 'agy-family.db')),
   fleetAdminKey = String(process.env.AGY_FLEET_ADMIN_KEY || process.env.AGY_FAMILY_ADMIN_KEY || '').trim(),
   publicBaseUrl = String(process.env.PUBLIC_BASE_URL || '').trim(),
+  guidePdfPath = String(process.env.SEATS_GUIDE_PDF_PATH || '').trim(),
   trustProxy = process.env.TRUST_PROXY || '',
   maxOpenCars = Number(process.env.FLEET_MAX_OPEN_CARS || 48),
   cacheSizeKb = Number(process.env.FLEET_CAR_CACHE_SIZE_KB || 4096),
@@ -218,6 +219,8 @@ export async function startFleetServer({
     pool,
     fleetAdminKey: effectiveFleetAdminKey,
     publicBaseUrl,
+    fleetDataDir,
+    guidePdfPath,
     envDefaults: safeDefaults,
     nowFn,
     ...(authRateLimit ? { authRateLimit } : {}),
@@ -297,6 +300,7 @@ if (isMain) {
     })
       .then((inst) => {
         console.log(`agy-family fleet server listening on http://${inst.host}:${inst.port}`);
+        console.log(`  Admin console: http://${inst.host}:${inst.port}/admin  |  Rider seats lobby: http://${inst.host}:${inst.port}/seats`);
         if (inst.generatedAdminKey) {
           console.log(
             `Generated temporary Fleet Admin Key (set AGY_FLEET_ADMIN_KEY in production): ${inst.fleetAdminKey}`,

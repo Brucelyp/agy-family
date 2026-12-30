@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { timingSafeEqualStr } from '../../../server-core/src/crypto.mjs';
 import {
   adminJsonRes,
@@ -12,17 +14,20 @@ import {
   SESSION_TTL_SEC,
 } from '../../../server-core/src/http-utils.mjs';
 import { FAVICON_SVG } from '../../../server-core/src/ui.mjs';
+import { resolveGuidePdfPath, selectLobbyTiers } from './lobby.mjs';
 import { isValidCarSlug } from './registry.mjs';
+import { renderSeatsHtml } from './seats-ui.mjs';
 import { renderFleetHtml } from './ui.mjs';
 
 export const FLEET_SESSION_COOKIE_NAME = 'agf_fleet_session';
+export const SEATS_SESSION_COOKIE_NAME = 'agf_seats_session';
 
 const FLEET_HTML_CSP =
   "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'";
 
-function buildFleetSessionCookie(value, request, url, maxAgeSec = SESSION_TTL_SEC, publicBaseUrl = '') {
+function buildNamedSessionCookie(cookieName, value, request, url, maxAgeSec = SESSION_TTL_SEC, publicBaseUrl = '') {
   const parts = [
-    `${FLEET_SESSION_COOKIE_NAME}=${encodeURIComponent(value)}`,
+    `${cookieName}=${encodeURIComponent(value)}`,
     'Path=/',
     'HttpOnly',
     'SameSite=Lax',
@@ -30,6 +35,14 @@ function buildFleetSessionCookie(value, request, url, maxAgeSec = SESSION_TTL_SE
   ];
   if (isHttpsRequest(request, url, publicBaseUrl)) parts.push('Secure');
   return parts.join('; ');
+}
+
+function buildFleetSessionCookie(value, request, url, maxAgeSec = SESSION_TTL_SEC, publicBaseUrl = '') {
+  return buildNamedSessionCookie(FLEET_SESSION_COOKIE_NAME, value, request, url, maxAgeSec, publicBaseUrl);
+}
+
+function buildSeatsSessionCookie(value, request, url, maxAgeSec = SESSION_TTL_SEC, publicBaseUrl = '') {
+  return buildNamedSessionCookie(SEATS_SESSION_COOKIE_NAME, value, request, url, maxAgeSec, publicBaseUrl);
 }
 
 function inferFleetOrigin(request, url, publicBaseUrl = '') {
@@ -47,6 +60,10 @@ function formatCarPublicRecord(car, fleetOrigin) {
     accessMode: car.accessMode,
     hasViewKey: Boolean(car.viewKey),
     note: car.note,
+    lobbyEnabled: Boolean(car.lobbyEnabled),
+    lobbyTier: car.lobbyTier,
+    lobbyLabel: car.lobbyLabel || '',
+    lobbyPrice: car.lobbyPrice || '',
     url: `${fleetOrigin}/c/${car.slug}`,
     path: `/c/${car.slug}`,
     createdAt: car.createdAt,
@@ -96,6 +113,8 @@ export function createFleetApp({
   pool,
   fleetAdminKey = '',
   publicBaseUrl = '',
+  fleetDataDir = '',
+  guidePdfPath = '',
   envDefaults = {},
   serverVersion = SERVER_VERSION,
   nowFn = () => Date.now(),
@@ -103,6 +122,9 @@ export function createFleetApp({
 } = {}) {
   const cleanPublicBaseUrl = String(publicBaseUrl || '').trim().replace(/\/+$/, '');
   const expectedPublicOrigin = extractOriginOnly(cleanPublicBaseUrl);
+  const resolvedFleetDataDir =
+    String(fleetDataDir || '').trim() ||
+    (pool?.carsDir && pool.carsDir !== ':memory:' ? dirname(pool.carsDir) : '');
 
   function hasValidFleetCsrf(request, url) {
     if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS') return true;
@@ -168,6 +190,36 @@ export function createFleetApp({
     return {
       ok: false,
       response: adminJsonRes({ error: 'Fleet authentication required.' }, 401),
+    };
+  }
+
+  async function requireSeatsAuth(request, url, now) {
+    const settings = await registry.getFleetSettings();
+    if (!settings.seatsEnabled || !settings.seatsPasscode) {
+      return {
+        ok: false,
+        settings,
+        response: adminJsonRes({ error: 'Seats lobby is currently unavailable.' }, 401),
+      };
+    }
+    const rawCookie = parseCookieValue(request, SEATS_SESSION_COOKIE_NAME);
+    if (rawCookie) {
+      const session = await registry.resolveSeatsSession(rawCookie, settings.seatsPasscode, now);
+      if (session) {
+        if (!hasValidFleetCsrf(request, url)) {
+          return {
+            ok: false,
+            settings,
+            response: adminJsonRes({ error: 'Cross-site request blocked.' }, 403),
+          };
+        }
+        return { ok: true, settings, session };
+      }
+    }
+    return {
+      ok: false,
+      settings,
+      response: adminJsonRes({ error: 'Seats authentication required.' }, 401),
     };
   }
 
@@ -256,11 +308,33 @@ export function createFleetApp({
 
       const path = rawPathname.replace(/\/+$/, '') || '/';
 
-      if (request.method === 'OPTIONS' && (path === '/api/fleet' || path.startsWith('/api/fleet/'))) {
+      if (
+        request.method === 'OPTIONS' &&
+        (path === '/api/fleet' ||
+          path.startsWith('/api/fleet/') ||
+          path === '/api/seats' ||
+          path.startsWith('/api/seats/'))
+      ) {
         return finish(adminJsonRes(null, 204));
       }
 
       if (isGetOrHead && path === '/') {
+        return finish(
+          new Response(null, {
+            status: 302,
+            headers: {
+              Location: '/seats',
+              'Cache-Control': 'no-store',
+              'Referrer-Policy': 'no-referrer',
+              'X-Content-Type-Options': 'nosniff',
+              'X-Robots-Tag': 'noindex, nofollow',
+            },
+          }),
+          { addNoIndex: true },
+        );
+      }
+
+      if (isGetOrHead && path === '/admin') {
         return finish(
           new Response(renderFleetHtml({ serverVersion }), {
             status: 200,
@@ -272,6 +346,163 @@ export function createFleetApp({
               'X-Frame-Options': 'DENY',
               'X-Robots-Tag': 'noindex, nofollow',
               'Content-Security-Policy': FLEET_HTML_CSP,
+            },
+          }),
+          { addNoIndex: true },
+        );
+      }
+
+      if (isGetOrHead && path === '/seats') {
+        return finish(
+          new Response(renderSeatsHtml({ serverVersion }), {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/html; charset=utf-8',
+              'Cache-Control': 'no-store',
+              'Referrer-Policy': 'no-referrer',
+              'X-Content-Type-Options': 'nosniff',
+              'X-Frame-Options': 'DENY',
+              'X-Robots-Tag': 'noindex, nofollow',
+              'Content-Security-Policy': FLEET_HTML_CSP,
+            },
+          }),
+          { addNoIndex: true },
+        );
+      }
+
+      if (isGetOrHead && path === '/api/seats/auth/me') {
+        const settings = await registry.getFleetSettings();
+        const enabled = Boolean(settings.seatsEnabled && settings.seatsPasscode);
+        if (!enabled) {
+          return finish(adminJsonRes({ enabled: false, authenticated: false }));
+        }
+        const rawCookie = parseCookieValue(request, SEATS_SESSION_COOKIE_NAME);
+        const session = rawCookie
+          ? await registry.resolveSeatsSession(rawCookie, settings.seatsPasscode, now)
+          : null;
+        return finish(adminJsonRes({ enabled: true, authenticated: Boolean(session) }));
+      }
+
+      if (request.method === 'POST' && path === '/api/seats/auth/login') {
+        const secFetchSite = (request.headers.get('sec-fetch-site') || '').trim().toLowerCase();
+        if (secFetchSite === 'cross-site') {
+          return finish(adminJsonRes({ error: 'Cross-site request blocked.' }, 403));
+        }
+        const loginOrigin = (request.headers.get('origin') || '').trim();
+        if (loginOrigin && loginOrigin !== url.origin && (!expectedPublicOrigin || loginOrigin !== expectedPublicOrigin)) {
+          return finish(adminJsonRes({ error: 'Cross-site request blocked.' }, 403));
+        }
+        const settings = await registry.getFleetSettings();
+        if (!settings.seatsEnabled || !settings.seatsPasscode) {
+          return finish(adminJsonRes({ error: '暂未开放访问。' }, 503));
+        }
+        const ip = extractClientIp(request);
+        const blocked = await registry.checkRateLimit('seats-login', ip, now, authRateLimit);
+        if (blocked) {
+          return finish(
+            adminJsonRes(
+              { error: `尝试次数过多，请 ${blocked.retrySec} 秒后重试。` },
+              429,
+              { 'Retry-After': String(blocked.retrySec) },
+            ),
+          );
+        }
+        const body = await readJsonBody(request, 8192);
+        const provided = String(body?.passcode ?? '').trim();
+        const ok = await timingSafeEqualStr(provided, settings.seatsPasscode);
+        if (!ok) {
+          await registry.recordAuthFailure('seats-login', ip, now, authRateLimit);
+          return finish(adminJsonRes({ error: '访问口令错误。' }, 401));
+        }
+        await registry.clearAuthFailure('seats-login', ip);
+        const sess = await registry.createSeatsSession(settings.seatsPasscode, now);
+        return finish(
+          adminJsonRes(
+            { ok: true, authenticated: true },
+            200,
+            {
+              'Set-Cookie': buildSeatsSessionCookie(
+                sess.rawSession,
+                request,
+                url,
+                SESSION_TTL_SEC,
+                cleanPublicBaseUrl,
+              ),
+            },
+          ),
+        );
+      }
+
+      if (request.method === 'POST' && path === '/api/seats/auth/logout') {
+        if (!hasValidFleetCsrf(request, url)) {
+          return finish(adminJsonRes({ error: 'Cross-site request blocked.' }, 403));
+        }
+        const rawCookie = parseCookieValue(request, SEATS_SESSION_COOKIE_NAME);
+        if (rawCookie) {
+          await registry.deleteSeatsSession(rawCookie);
+        }
+        return finish(
+          adminJsonRes(
+            { ok: true },
+            200,
+            { 'Set-Cookie': buildSeatsSessionCookie('', request, url, 0, cleanPublicBaseUrl) },
+          ),
+        );
+      }
+
+      if (isGetOrHead && path === '/api/seats/overview') {
+        const auth = await requireSeatsAuth(request, url, now);
+        if (!auth.ok) return finish(auth.response);
+
+        const activeCars = await registry.listCars({ includeDisabled: false });
+        const lobbyCars = activeCars.filter((car) => car.lobbyEnabled === true);
+        const enrichedCars = [];
+        for (const car of lobbyCars) {
+          const summary = await pool.readCarSummary(car, now);
+          enrichedCars.push({ ...car, summary });
+        }
+        const tiers = selectLobbyTiers(enrichedCars);
+        const resolvedPdfPath = resolveGuidePdfPath({
+          fleetDataDir: resolvedFleetDataDir,
+          guidePdfPath,
+        });
+
+        return finish(
+          adminJsonRes({
+            ok: true,
+            title: auth.settings.seatsTitle,
+            contactQq: auth.settings.seatsContactQq,
+            contactNote: auth.settings.seatsContactNote,
+            hasGuidePdf: Boolean(resolvedPdfPath),
+            tiers,
+            generatedAt: now,
+          }),
+        );
+      }
+
+      if (isGetOrHead && path === '/api/seats/guide.pdf') {
+        const auth = await requireSeatsAuth(request, url, now);
+        if (!auth.ok) return finish(auth.response);
+
+        const resolvedPdfPath = resolveGuidePdfPath({
+          fleetDataDir: resolvedFleetDataDir,
+          guidePdfPath,
+        });
+        if (!resolvedPdfPath) {
+          return finish(adminJsonRes({ error: 'Onboarding guide PDF not found.' }, 404));
+        }
+        const pdfBytes = await readFile(resolvedPdfPath);
+        return finish(
+          new Response(isHead ? null : pdfBytes, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/pdf',
+              'Content-Disposition': 'inline; filename="antigravity-onboarding-guide.pdf"',
+              'Content-Length': String(pdfBytes.byteLength),
+              'Cache-Control': 'no-store',
+              'Referrer-Policy': 'no-referrer',
+              'X-Content-Type-Options': 'nosniff',
+              'X-Robots-Tag': 'noindex, nofollow',
             },
           }),
           { addNoIndex: true },
@@ -437,6 +668,10 @@ export function createFleetApp({
                 accessMode: body.accessMode,
                 viewKey: body.viewKey,
                 note: body.note,
+                lobbyEnabled: body.lobbyEnabled,
+                lobbyTier: body.lobbyTier,
+                lobbyLabel: body.lobbyLabel,
+                lobbyPrice: body.lobbyPrice,
                 now,
               });
               await pool.provisionCar(car, { defaultWebhookUrl: settings.defaultWebhookUrl, now });
@@ -449,6 +684,10 @@ export function createFleetApp({
               accessMode: body.accessMode,
               viewKey: body.viewKey,
               note: body.note,
+              lobbyEnabled: body.lobbyEnabled,
+              lobbyTier: body.lobbyTier,
+              lobbyLabel: body.lobbyLabel,
+              lobbyPrice: body.lobbyPrice,
               now,
             });
             for (const car of created) {
@@ -473,6 +712,10 @@ export function createFleetApp({
             accessMode: body?.accessMode,
             viewKey: body?.viewKey,
             note: body?.note,
+            lobbyEnabled: body?.lobbyEnabled,
+            lobbyTier: body?.lobbyTier,
+            lobbyLabel: body?.lobbyLabel,
+            lobbyPrice: body?.lobbyPrice,
             now,
           });
           await pool.provisionCar(car, { defaultWebhookUrl: settings.defaultWebhookUrl, now });

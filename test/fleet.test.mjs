@@ -217,16 +217,25 @@ test('Fleet zero-leakage, CORS/CSRF, brute-force lock, XFF spoofing defense, cro
   assert.equal(JSON.stringify(healthJson).includes('Secret Car'), false);
   assert.equal('totalCars' in healthJson, false);
 
-  const rootRes = await fetch(`${base}/`);
-  assert.equal(rootRes.status, 200);
+  const rootRes = await fetch(`${base}/`, { redirect: 'manual' });
+  assert.equal(rootRes.status, 302);
+  assert.equal(rootRes.headers.get('location'), '/seats');
   assert.equal(rootRes.headers.get('cache-control'), 'no-store');
-  assert.equal(rootRes.headers.get('x-frame-options'), 'DENY');
   assert.equal(rootRes.headers.get('x-robots-tag'), 'noindex, nofollow');
-  assert.match(rootRes.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
-  const rootHtml = await rootRes.text();
-  assert.equal(rootHtml.includes(carA.slug), false);
-  assert.equal(rootHtml.includes('Secret Car Alpha'), false);
-  assert.equal(rootHtml.includes('VIP group A'), false);
+  const rootBody = await rootRes.text();
+  assert.equal(rootBody.includes('/admin'), false);
+  assert.equal(rootBody.includes(carA.slug), false);
+
+  const adminRes = await fetch(`${base}/admin`);
+  assert.equal(adminRes.status, 200);
+  assert.equal(adminRes.headers.get('cache-control'), 'no-store');
+  assert.equal(adminRes.headers.get('x-frame-options'), 'DENY');
+  assert.equal(adminRes.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.match(adminRes.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
+  const adminHtml = await adminRes.text();
+  assert.equal(adminHtml.includes(carA.slug), false);
+  assert.equal(adminHtml.includes('Secret Car Alpha'), false);
+  assert.equal(adminHtml.includes('VIP group A'), false);
 
   const meUnauth = await (await fetch(`${base}/api/fleet/auth/me`)).json();
   assert.deepEqual(meUnauth, { authenticated: false });

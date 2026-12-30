@@ -39,6 +39,7 @@ function emptyCarSummary(car) {
   return {
     memberCount: 0,
     activeMemberCount: 0,
+    activeRiderCount: 0,
     lockedMemberCount: 0,
     maxMembers: MAX_FAMILY_MEMBERS,
     lastSeenAt: null,
@@ -266,6 +267,7 @@ export function createCarPool({
           sql: `SELECT
                   COUNT(*) AS member_count,
                   COALESCE(SUM(CASE WHEN active = 1 THEN 1 ELSE 0 END), 0) AS active_member_count,
+                  COALESCE(SUM(CASE WHEN active = 1 AND COALESCE(role, 'member') != 'manager' THEN 1 ELSE 0 END), 0) AS active_rider_count,
                   COALESCE(SUM(CASE WHEN active = 1 AND lock_mode = 'locked' AND (lock_until IS NULL OR lock_until > ?) THEN 1 ELSE 0 END), 0) AS locked_member_count,
                   MAX(CASE WHEN active = 1 THEN last_seen_at ELSE NULL END) AS last_seen_at
                 FROM members`,
@@ -328,6 +330,7 @@ export function createCarPool({
       return {
         memberCount: Number(memRow.member_count || 0),
         activeMemberCount: Number(memRow.active_member_count || 0),
+        activeRiderCount: Number(memRow.active_rider_count || 0),
         lockedMemberCount: Number(memRow.locked_member_count || 0),
         maxMembers: MAX_FAMILY_MEMBERS,
         lastSeenAt: memRow.last_seen_at ? Number(memRow.last_seen_at) : null,
