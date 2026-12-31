@@ -1518,7 +1518,7 @@ function renderCoverageBanner(notes, windows, notices, fallbackReset) {
     w.pool, w.resetAt || fallbackReset, w.cycleFloorAt, w.reason, w.unattributedPct > 0, w.pendingCoveragePct > 0,
     (w.uncoveredMemberIds || []).slice().sort(),
   ]));
-  const storageKey = 'agf_dismiss_coverage_key';
+  const storageKey = 'agf_dismiss_coverage_key' + (typeof STORAGE_SCOPE === 'string' ? STORAGE_SCOPE : '');
   let dismissed = banner.dismissedKey;
   try { dismissed = localStorage.getItem(storageKey); } catch {}
   if (key === dismissed) return hide();

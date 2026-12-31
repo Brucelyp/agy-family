@@ -188,7 +188,7 @@ billingEl('Export').addEventListener('click', async () => {
   const b = receipt.statement;
   await withBtnLoading(billingEl('Export'), async () => {
     try {
-      const response = await fetch('/api/admin/billing/export.csv?startMs=' + b.startMs, {
+      const response = await fetch(apiUrl('/api/admin/billing/export.csv?startMs=' + b.startMs), {
         headers: { 'X-Requested-With': 'agy-family', ...(adminKey ? { 'X-Admin-Key': adminKey } : {}) },
         credentials: 'same-origin', redirect: 'error',
       });
